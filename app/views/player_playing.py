@@ -6,6 +6,7 @@ import json
 import flet as ft
 import websockets
 from app.routes import HOME
+from app.views import show_leave_confirmation
 
 
 class PlayerPlayingState:
@@ -52,7 +53,11 @@ async def build_player_playing_view(page: ft.Page, router, connection_data=None)
         "", size=18, weight=ft.FontWeight.BOLD, text_align=ft.TextAlign.CENTER
     )
 
-    quit_button = ft.Button("Quit", width=120)
+    quit_button = ft.Button(
+        content=ft.Text("Quit", size=12),
+        width=80,
+        height=24,
+    )
 
     view = ft.SafeArea(
         content=ft.Column(
@@ -107,9 +112,12 @@ async def build_player_playing_view(page: ft.Page, router, connection_data=None)
         page.update()
 
     async def on_quit_click(e):
-        if state.ws:
-            await state.ws.close()
-        await router.navigate(HOME)
+        async def quit_game():
+            if state.ws:
+                await state.ws.close()
+            await router.navigate(HOME)
+
+        show_leave_confirmation(page, quit_game)
 
     buzzer_button.on_click = on_buzz_click
     quit_button.on_click = on_quit_click

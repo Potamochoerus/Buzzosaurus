@@ -6,6 +6,7 @@ import json
 import flet as ft
 import websockets
 from app.routes import HOME, PLAYER_PLAYING
+from app.views import show_leave_confirmation
 
 
 class PlayerLoginState:

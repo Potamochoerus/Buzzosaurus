@@ -7,6 +7,7 @@ import flet as ft
 import websockets
 from src.server import BuzzosaurusServer, get_local_ip
 from app.routes import HOME
+from app.views import show_leave_confirmation
 
 HOST = "0.0.0.0"
 PORT = 8766
@@ -34,7 +35,7 @@ async def build_server_view(page: ft.Page, router):
     log_text = ft.Text("", selectable=True)
     start_button = ft.Button("Start server", width=220)
     stop_button = ft.Button("Stop server", width=220, disabled=True)
-    quit_button = ft.Button("Back", width=120)
+    quit_button = ft.Button("Back", width=80)
     reset_button = ft.Button("Reset round", width=220)
 
     async def update_status(message: str):
@@ -97,8 +98,11 @@ async def build_server_view(page: ft.Page, router):
         await append_log("New round")
 
     async def on_quit_click(e):
-        await stop_server(None)
-        await router.navigate(HOME)
+        async def leave_server():
+            await stop_server(None)
+            await router.navigate(HOME)
+
+        show_leave_confirmation(page, leave_server)
 
     start_button.on_click = start_server
     stop_button.on_click = stop_server
