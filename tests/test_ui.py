@@ -18,6 +18,7 @@ class FakePage:
         self.padding = None
         self.updated = False
         self.tasks = []
+        self.dialogs = []
 
     def add(self, *controls):
         self.controls.extend(controls)
@@ -32,6 +33,17 @@ class FakePage:
         task = asyncio.create_task(coroutine() if callable(coroutine) else coroutine)
         self.tasks.append(task)
         return task
+
+    def show_dialog(self, dialog):
+        dialog.open = True
+        self.dialogs.append(dialog)
+
+    def pop_dialog(self):
+        if self.dialogs:
+            dialog = self.dialogs.pop()
+            dialog.open = False
+            return dialog
+        return None
 
 
 class FakeWebSocket:
@@ -209,3 +221,58 @@ async def test_server_ui_reset_round_updates_log(monkeypatch):
     await reset_button.on_click(None)
 
     assert log_text.value == "New round"
+
+
+@pytest.mark.asyncio
+async def test_player_playing_quit_requires_confirmation_and_closes_socket():
+    page = FakePage()
+
+    class MockRouter:
+        def __init__(self):
+            self.navigated_to = None
+
+        async def navigate(self, route, params=None):
+            self.navigated_to = route
+
+    router = MockRouter()
+    fake_ws = FakeWebSocket()
+    view = await player_playing.build_player_playing_view(
+        page, router, {"ws": fake_ws, "player_name": "Alice"}
+    )
+    quit_button = view.content.controls[-1]
+
+    assert quit_button.width == 80
+    await quit_button.on_click(None)
+    dialog = page.dialogs[-1]
+    await dialog.actions[1].on_click(None)
+
+    assert fake_ws.closed is True
+    assert router.navigated_to == routes.HOME
+
+
+@pytest.mark.asyncio
+async def test_host_back_requires_confirmation():
+    page = FakePage()
+
+    class MockRouter:
+        def __init__(self):
+            self.navigated_to = None
+
+        async def navigate(self, route, params=None):
+            self.navigated_to = route
+
+    router = MockRouter()
+    view = await server.build_server_view(page, router)
+    back_button = view.content.controls[-1]
+
+    assert back_button.width == 80
+    await back_button.on_click(None)
+
+    dialog = page.dialogs[-1]
+    await dialog.actions[0].on_click(None)
+    assert router.navigated_to is None
+
+    await back_button.on_click(None)
+    dialog = page.dialogs[-1]
+    await dialog.actions[1].on_click(None)
+    assert router.navigated_to == routes.HOME
