@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import json
 
+import flet as ft
 import pytest
 
 from app.views import player_login, player_playing, home, server
@@ -204,23 +205,66 @@ async def test_server_view_has_controls():
 
 
 @pytest.mark.asyncio
-async def test_server_ui_reset_round_updates_log(monkeypatch):
+async def test_server_podium_shows_buzz_order_and_resets(monkeypatch):
     page = FakePage()
 
     class MockRouter:
         async def navigate(self, route, params=None):
             pass
 
+    original_server = server.BuzzosaurusServer
+    servers = []
+
+    def create_server():
+        game_server = original_server()
+        servers.append(game_server)
+        return game_server
+
+    async def fake_serve(*args, **kwargs):
+        return FakeServerHandle()
+
+    monkeypatch.setattr(server, "BuzzosaurusServer", create_server)
+    monkeypatch.setattr(server.websockets, "serve", fake_serve)
+
     router = MockRouter()
-
     view = await server.build_server_view(page, router)
-
+    start_button = view.content.controls[2].controls[0]
     reset_button = view.content.controls[2].controls[2]
-    log_text = view.content.controls[4].content.controls[0]
+    podium = view.content.controls[4]
+    podium_row = podium.controls[1]
+    other_players = podium.controls[2]
+
+    assert all(
+        column.controls[2].bgcolor == ft.Colors.WHITE for column in podium_row.controls
+    )
+
+    await start_button.on_click(None)
+
+    servers[0].buzzes = [
+        ("Alice", 10.0),
+        ("Bob", 10.125),
+        ("Charlie", 10.250),
+        ("Dana", 10.375),
+    ]
+    await servers[0]._notify_state_changed()
+
+    assert podium_row.controls[1].controls[0].value == "Alice"
+    assert podium_row.controls[1].controls[1].value == "+0 ms"
+    assert podium_row.controls[1].controls[2].bgcolor == ft.Colors.AMBER_400
+    assert podium_row.controls[0].controls[0].value == "Bob"
+    assert podium_row.controls[0].controls[1].value == "+125 ms"
+    assert podium_row.controls[0].controls[2].bgcolor == ft.Colors.GREY_400
+    assert podium_row.controls[2].controls[0].value == "Charlie"
+    assert podium_row.controls[2].controls[2].bgcolor == ft.Colors.BROWN_300
+    assert other_players.controls[1].value == "4. Dana  +375 ms"
 
     await reset_button.on_click(None)
 
-    assert log_text.value == "New round"
+    assert all(column.controls[0].value == "Waiting" for column in podium_row.controls)
+    assert all(
+        column.controls[2].bgcolor == ft.Colors.WHITE for column in podium_row.controls
+    )
+    assert other_players.controls == []
 
 
 @pytest.mark.asyncio
