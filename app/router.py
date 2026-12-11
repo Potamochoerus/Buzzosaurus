@@ -4,7 +4,7 @@ Router for managing navigation between views in Buzzosaurus app.
 
 import flet as ft
 from app import routes
-from app.views import home, player_login, player_playing, server
+from app.views import home, player_login, player_playing, player_selection, server
 
 
 class Router:
@@ -20,6 +20,7 @@ class Router:
         self.views = {
             routes.HOME: home.build_home_view,
             routes.PLAYER_LOGIN: player_login.build_player_login_view,
+            routes.PLAYER_SELECTION: player_selection.build_player_selection_view,
             routes.PLAYER_PLAYING: player_playing.build_player_playing_view,
             routes.SERVER: server.build_server_view,
         }
@@ -39,8 +40,7 @@ class Router:
 
         # Build new view
         view_builder = self.views[route]
-        if route == routes.PLAYER_PLAYING:
-            # Player playing view needs connection data
+        if route in (routes.PLAYER_SELECTION, routes.PLAYER_PLAYING):
             self._current_view = await view_builder(self.page, self, self._route_params)
         else:
             self._current_view = await view_builder(self.page, self)

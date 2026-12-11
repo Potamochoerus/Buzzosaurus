@@ -28,9 +28,14 @@ async def running_server():
         yield server, f"ws://localhost:{port}"
 
 
-async def connect_and_join(uri: str, name: str):
+async def connect_and_join(uri: str, name: str, color: str | None = None):
     ws = await websockets.connect(uri)
-    await ws.send(json.dumps({"type": "join", "name": name}))
+    join_message = {"type": "join", "name": name}
+    if color is not None:
+        join_message["color"] = color
+    await ws.send(json.dumps(join_message))
+    result = json.loads(await ws.recv())
+    assert result == {"type": "join_result", "accepted": True}
     await ws.recv()  # consume the player_list broadcast triggered by our own join
     return ws
 
@@ -43,6 +48,40 @@ async def test_single_join_appears_in_player_list(running_server):
     assert list(server.players.values()) == ["Zac"]
 
     await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_player_color_is_recorded_when_the_player_buzzes(running_server):
+    server, uri = running_server
+    ws = await connect_and_join(uri, "Zac", "#D32F2F")
+
+    await ws.send(json.dumps({"type": "buzz"}))
+    result = json.loads(await ws.recv())
+
+    assert result["type"] == "buzz_result"
+    assert server.buzz_colors == {"Zac": "#D32F2F"}
+
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_duplicate_player_name_is_rejected_case_insensitively(running_server):
+    server, uri = running_server
+    first_ws = await connect_and_join(uri, "Zac")
+    second_ws = await websockets.connect(uri)
+    await second_ws.send(json.dumps({"type": "join", "name": "  zAC  "}))
+
+    result = json.loads(await second_ws.recv())
+
+    assert result == {
+        "type": "join_result",
+        "accepted": False,
+        "reason": "name_taken",
+    }
+    assert list(server.players.values()) == ["Zac"]
+
+    await second_ws.close()
+    await first_ws.close()
 
 
 @pytest.mark.asyncio

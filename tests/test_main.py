@@ -85,3 +85,16 @@ async def test_router_navigate_player_login_from_home(monkeypatch):
     await player_button.on_click(None)
 
     assert router.current_route == routes.PLAYER_LOGIN
+
+
+@pytest.mark.asyncio
+async def test_router_navigates_to_player_selection_with_connection():
+    page = FakePage()
+    router = Router(page)
+    ws = object()
+
+    await router.navigate(routes.PLAYER_SELECTION, {"ws": ws})
+
+    assert router.current_route == routes.PLAYER_SELECTION
+    assert len(page.controls) == 1
+    assert page.controls[0].content.controls[0].value == "Choose your player"

@@ -5,8 +5,7 @@ Player login view - Connection setup for joining a game.
 import json
 import flet as ft
 import websockets
-from app.routes import HOME, PLAYER_PLAYING
-from app.views import show_leave_confirmation
+from app.routes import HOME, PLAYER_SELECTION
 
 
 class PlayerLoginState:
@@ -14,7 +13,6 @@ class PlayerLoginState:
 
     def __init__(self):
         self.ws: websockets.ClientConnection | None = None
-        self.player_name = ""
         self.server_ip = ""
         self.server_port = ""
 
@@ -26,7 +24,6 @@ async def build_player_login_view(page: ft.Page, router):
 
     state = PlayerLoginState()
 
-    name_field = ft.TextField(label="Player name", width=280, autofocus=True)
     ip_field = ft.TextField(
         label="Server IP (ex: 192.168.1.181)", value="192.168.1.181", width=280
     )
@@ -39,7 +36,6 @@ async def build_player_login_view(page: ft.Page, router):
         content=ft.Column(
             controls=[
                 ft.Text("Buzzosaurus", size=32, weight=ft.FontWeight.BOLD),
-                name_field,
                 ip_field,
                 port_field,
                 connect_button,
@@ -53,12 +49,11 @@ async def build_player_login_view(page: ft.Page, router):
     )
 
     async def on_connect_click(e):
-        name = name_field.value.strip() if name_field.value else ""
         ip = ip_field.value.strip() if ip_field.value else ""
         port = (port_field.value or "8766").strip()
 
-        if not name or not ip:
-            status_text.value = "Please fill both player name and host server IP"
+        if not ip:
+            status_text.value = "Please fill the host server IP"
             page.update()
             return
 
@@ -68,8 +63,6 @@ async def build_player_login_view(page: ft.Page, router):
 
         try:
             state.ws = await websockets.connect(f"ws://{ip}:{port}")
-            await state.ws.send(json.dumps({"type": "join", "name": name}))
-            state.player_name = name
             state.server_ip = ip
             state.server_port = port
         except Exception as ex:
@@ -78,8 +71,7 @@ async def build_player_login_view(page: ft.Page, router):
             page.update()
             return
 
-        # Navigate to playing view with the connection state
-        await router.navigate(PLAYER_PLAYING, {"ws": state.ws, "player_name": name})
+        await router.navigate(PLAYER_SELECTION, {"ws": state.ws})
 
     async def on_back_click(e):
         await router.navigate(HOME)

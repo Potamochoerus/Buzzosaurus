@@ -5,7 +5,7 @@ import json
 import flet as ft
 import pytest
 
-from app.views import player_login, player_playing, home, server
+from app.views import home, player_login, player_playing, player_selection, server
 from app.router import Router
 from app import routes
 
@@ -56,6 +56,11 @@ class FakeWebSocket:
     async def send(self, data):
         self.sent_messages.append(data)
 
+    async def recv(self):
+        if self._messages:
+            return self._messages.pop(0)
+        raise StopAsyncIteration
+
     def __aiter__(self):
         return self
 
@@ -93,8 +98,8 @@ async def test_home_view_has_buttons():
 
 
 @pytest.mark.asyncio
-async def test_player_login_view_connect_flow(monkeypatch):
-    """Test player login view connection flow."""
+async def test_player_login_connects_before_player_selection(monkeypatch):
+    """Test connection setup navigates to the separate player selection view."""
     page = FakePage()
 
     # Create a mock router that tracks navigation calls
@@ -117,26 +122,23 @@ async def test_player_login_view_connect_flow(monkeypatch):
 
     view = await player_login.build_player_login_view(page, router)
 
-    # Find input fields
-    name_field = view.content.controls[1]
-    ip_field = view.content.controls[2]
-    port_field = view.content.controls[3]
-    connect_button = view.content.controls[4]
+    ip_field = view.content.controls[1]
+    port_field = view.content.controls[2]
+    connect_button = view.content.controls[3]
 
-    name_field.value = "Zac"
     ip_field.value = "127.0.0.1"
     port_field.value = "8766"
 
     await connect_button.on_click(None)
 
-    assert fake_ws.sent_messages == ['{"type": "join", "name": "Zac"}']
-    assert router.navigated_to == routes.PLAYER_PLAYING
-    assert router.nav_params["player_name"] == "Zac"
+    assert fake_ws.sent_messages == []
+    assert router.navigated_to == routes.PLAYER_SELECTION
+    assert router.nav_params["ws"] is fake_ws
 
 
 @pytest.mark.asyncio
 async def test_player_login_validation():
-    """Test that player login validates inputs."""
+    """Test that player login validates the server address."""
     page = FakePage()
 
     class MockRouter:
@@ -147,19 +149,71 @@ async def test_player_login_validation():
 
     view = await player_login.build_player_login_view(page, router)
 
-    name_field = view.content.controls[1]
-    ip_field = view.content.controls[2]
-    port_field = view.content.controls[3]
-    connect_button = view.content.controls[4]
-    status_text = view.content.controls[5]
+    ip_field = view.content.controls[1]
+    connect_button = view.content.controls[3]
+    status_text = view.content.controls[4]
 
-    # Try to connect without filling fields
-    name_field.value = ""
+    # Try to connect without filling the server address
     ip_field.value = ""
 
     await connect_button.on_click(None)
 
     assert "Please fill" in status_text.value
+
+
+@pytest.mark.asyncio
+async def test_player_selection_retries_taken_name_and_joins_with_color():
+    page = FakePage()
+
+    class MockRouter:
+        def __init__(self):
+            self.navigated_to = None
+            self.nav_params = None
+
+        async def navigate(self, route, params=None):
+            self.navigated_to = route
+            self.nav_params = params
+
+    router = MockRouter()
+    fake_ws = FakeWebSocket(
+        [
+            json.dumps(
+                {"type": "join_result", "accepted": False, "reason": "name_taken"}
+            ),
+            json.dumps({"type": "join_result", "accepted": True}),
+        ]
+    )
+    view = await player_selection.build_player_selection_view(
+        page, router, {"ws": fake_ws}
+    )
+    name_field = view.content.controls[1]
+    color_buttons = view.content.controls[3].controls
+    join_button = view.content.controls[4]
+    status_text = view.content.controls[5]
+
+    name_field.value = "Alice"
+    await color_buttons[0].on_click(None)
+    await join_button.on_click(None)
+
+    assert status_text.value == "That player name is already taken"
+    assert router.navigated_to is None
+
+    name_field.value = "Bob"
+    await join_button.on_click(None)
+
+    assert json.loads(fake_ws.sent_messages[0]) == {
+        "type": "join",
+        "name": "Alice",
+        "color": player_selection.BUZZER_COLORS[0][1],
+    }
+    assert json.loads(fake_ws.sent_messages[1]) == {
+        "type": "join",
+        "name": "Bob",
+        "color": player_selection.BUZZER_COLORS[0][1],
+    }
+    assert router.navigated_to == routes.PLAYER_PLAYING
+    assert router.nav_params["player_name"] == "Bob"
+    assert router.nav_params["color"] == player_selection.BUZZER_COLORS[0][1]
 
 
 @pytest.mark.asyncio
@@ -172,14 +226,30 @@ async def test_player_playing_view_buzz_functionality(monkeypatch):
             pass
 
     router = MockRouter()
-    fake_ws = FakeWebSocket()
+    fake_ws = FakeWebSocket([json.dumps({"type": "reset"})])
 
-    connection_data = {"ws": fake_ws, "player_name": "Alice"}
+    connection_data = {
+        "ws": fake_ws,
+        "player_name": "Alice",
+        "color": "#D32F2F",
+    }
 
     view = await player_playing.build_player_playing_view(page, router, connection_data)
 
     assert view is not None
     buzzer_button = view.content.controls[1]
+
+    assert buzzer_button.disabled is True
+    assert buzzer_button.style.bgcolor == {
+        "": "#D32F2F",
+        "disabled": ft.Colors.GREY_400,
+    }
+
+    await buzzer_button.on_click(None)
+    assert fake_ws.sent_messages == []
+
+    await page.tasks[0]
+    assert buzzer_button.disabled is False
 
     await buzzer_button.on_click(None)
 
@@ -246,16 +316,22 @@ async def test_server_podium_shows_buzz_order_and_resets(monkeypatch):
         ("Charlie", 10.250),
         ("Dana", 10.375),
     ]
+    servers[0].buzz_colors = {
+        "Alice": "#D32F2F",
+        "Bob": "#1976D2",
+        "Charlie": "#388E3C",
+        "Dana": "#7B1FA2",
+    }
     await servers[0]._notify_state_changed()
 
     assert podium_row.controls[1].controls[0].value == "Alice"
     assert podium_row.controls[1].controls[1].value == "+0 ms"
-    assert podium_row.controls[1].controls[2].bgcolor == ft.Colors.AMBER_400
+    assert podium_row.controls[1].controls[2].bgcolor == "#D32F2F"
     assert podium_row.controls[0].controls[0].value == "Bob"
     assert podium_row.controls[0].controls[1].value == "+125 ms"
-    assert podium_row.controls[0].controls[2].bgcolor == ft.Colors.GREY_400
+    assert podium_row.controls[0].controls[2].bgcolor == "#1976D2"
     assert podium_row.controls[2].controls[0].value == "Charlie"
-    assert podium_row.controls[2].controls[2].bgcolor == ft.Colors.BROWN_300
+    assert podium_row.controls[2].controls[2].bgcolor == "#388E3C"
     assert other_players.controls[1].value == "4. Dana  +375 ms"
 
     await reset_button.on_click(None)

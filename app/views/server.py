@@ -39,21 +39,20 @@ async def build_server_view(page: ft.Page, router):
 
     podium_positions = []
     podium_steps = []
-    for position, height, color in (
-        (2, 100, ft.Colors.GREY_400),
-        (1, 140, ft.Colors.AMBER_400),
-        (3, 80, ft.Colors.BROWN_300),
-    ):
+    podium_emojis = ["👑", "🥈", "🥉"]
+    for position, height in ((2, 100), (1, 140), (3, 80)):
         name_text = ft.Text("Waiting", size=16, weight=ft.FontWeight.BOLD)
         time_text = ft.Text("", size=14, color=ft.Colors.GREY_700)
         step = ft.Container(
-            content=ft.Text(str(position), size=24, weight=ft.FontWeight.BOLD),
+            content=ft.Text(
+                podium_emojis[position - 1], size=24, weight=ft.FontWeight.BOLD
+            ),
             height=height,
             bgcolor=ft.Colors.WHITE,
             border_radius=8,
             alignment=ft.Alignment(0, 0),
         )
-        podium_positions.append((name_text, time_text, step, color))
+        podium_positions.append((name_text, time_text, step))
         podium_steps.append(
             ft.Column(
                 controls=[name_text, time_text, step],
@@ -73,7 +72,7 @@ async def build_server_view(page: ft.Page, router):
     other_players = ft.Column(spacing=4)
     podium_panel = ft.Column(
         controls=[
-            ft.Text("Podium", size=20, weight=ft.FontWeight.BOLD),
+            ft.Text("Buzz order", size=20, weight=ft.FontWeight.BOLD),
             podium_row,
             other_players,
         ],
@@ -91,15 +90,13 @@ async def build_server_view(page: ft.Page, router):
             else []
         )
 
-        for position, (name_text, time_text, step, color) in zip(
-            (2, 1, 3), podium_positions
-        ):
+        for position, (name_text, time_text, step) in zip((2, 1, 3), podium_positions):
             index = position - 1
             if index < len(ranked_players):
                 name, delay_ms = ranked_players[index]
                 name_text.value = name
                 time_text.value = f"+{delay_ms} ms"
-                step.bgcolor = color
+                step.bgcolor = state.server.buzz_colors.get(name, ft.Colors.WHITE)
             else:
                 name_text.value = "Waiting"
                 time_text.value = ""

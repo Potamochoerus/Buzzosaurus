@@ -6,7 +6,8 @@ Route definitions for Buzzosaurus app.
 HOME = "home"
 SERVER = "server"
 PLAYER_LOGIN = "player_login"
+PLAYER_SELECTION = "player_selection"
 PLAYER_PLAYING = "player_playing"
 
 # All available routes
-ALL_ROUTES = [HOME, SERVER, PLAYER_LOGIN, PLAYER_PLAYING]
+ALL_ROUTES = [HOME, SERVER, PLAYER_LOGIN, PLAYER_SELECTION, PLAYER_PLAYING]
