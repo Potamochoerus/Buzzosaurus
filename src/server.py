@@ -15,6 +15,7 @@ Run:
 import asyncio
 import contextlib
 import json
+import re
 import time
 
 import websockets
@@ -23,6 +24,7 @@ from websockets.asyncio.server import ServerConnection
 
 HOST = "0.0.0.0"
 PORT = 8766
+DEFAULT_PLAYER_COLOR = "#1976D2"
 
 
 class BuzzosaurusServer:
@@ -31,8 +33,10 @@ class BuzzosaurusServer:
     def __init__(self):
         # websocket -> player name
         self.players: dict[ServerConnection, str] = {}
+        self.player_colors: dict[ServerConnection, str] = {}
         # ordered list of (name, timestamp) for the current round
         self.buzzes: list[tuple[str, float]] = []
+        self.buzz_colors: dict[str, str] = {}
         self._state_changed_callback = None
 
     def set_state_changed_callback(self, callback) -> None:
@@ -68,8 +72,59 @@ class BuzzosaurusServer:
         )
         print(f"Connected players: {', '.join(list(self.players.values()))}")
 
-    async def handle_join(self, ws: ServerConnection, name: str) -> None:
-        self.players[ws] = name
+    async def handle_join(
+        self, ws: ServerConnection, name: str, color: str | None = None
+    ) -> None:
+        normalized_name = name.strip() if isinstance(name, str) else ""
+        if not normalized_name:
+            await ws.send(
+                json.dumps(
+                    {"type": "join_result", "accepted": False, "reason": "invalid_name"}
+                )
+            )
+            return
+
+        if color is not None and (
+            not isinstance(color, str)
+            or re.fullmatch(r"#[0-9A-Fa-f]{6}", color) is None
+        ):
+            await ws.send(
+                json.dumps(
+                    {
+                        "type": "join_result",
+                        "accepted": False,
+                        "reason": "invalid_color",
+                    }
+                )
+            )
+            return
+
+        if ws in self.players:
+            await ws.send(
+                json.dumps(
+                    {
+                        "type": "join_result",
+                        "accepted": False,
+                        "reason": "already_joined",
+                    }
+                )
+            )
+            return
+
+        if any(
+            player_name.casefold() == normalized_name.casefold()
+            for player_name in self.players.values()
+        ):
+            await ws.send(
+                json.dumps(
+                    {"type": "join_result", "accepted": False, "reason": "name_taken"}
+                )
+            )
+            return
+
+        self.players[ws] = normalized_name
+        self.player_colors[ws] = color or DEFAULT_PLAYER_COLOR
+        await ws.send(json.dumps({"type": "join_result", "accepted": True}))
         await self.send_player_list()
         await self._notify_state_changed()
 
@@ -86,6 +141,7 @@ class BuzzosaurusServer:
 
         # Add to the buzz stack
         self.buzzes.append((name, now))
+        self.buzz_colors[name] = self.player_colors.get(ws, DEFAULT_PLAYER_COLOR)
 
         # First player buzz timepoint
         first_ts = self.buzzes[0][1]
@@ -112,6 +168,7 @@ class BuzzosaurusServer:
 
     async def handle_reset(self) -> None:
         self.buzzes.clear()
+        self.buzz_colors.clear()
         await self.broadcast({"type": "reset"})
         await self._notify_state_changed()
 
@@ -125,11 +182,14 @@ class BuzzosaurusServer:
 
                 msg_type = msg.get("type")
                 if msg_type == "join":
-                    await self.handle_join(ws, msg.get("name", "Anonyme"))
+                    await self.handle_join(
+                        ws, msg.get("name", "Anonyme"), msg.get("color")
+                    )
                 elif msg_type == "buzz":
                     await self.handle_buzz(ws)
         finally:
             self.players.pop(ws, None)
+            self.player_colors.pop(ws, None)
             await self.send_player_list()
             await self._notify_state_changed()
 

@@ -12,10 +12,11 @@ from app.views import show_leave_confirmation
 class PlayerPlayingState:
     """State for the playing view."""
 
-    def __init__(self, ws: websockets.ClientConnection, player_name: str):
+    def __init__(self, ws: websockets.ClientConnection, player_name: str, color: str):
         self.ws = ws
         self.player_name = player_name
-        self.locked = False  # True once *this* player has buzzed this round
+        self.color = color
+        self.locked = True
 
 
 async def build_player_playing_view(page: ft.Page, router, connection_data=None):
@@ -29,7 +30,9 @@ async def build_player_playing_view(page: ft.Page, router, connection_data=None)
         return ft.Column()
 
     state = PlayerPlayingState(
-        connection_data["ws"], connection_data.get("player_name", "Player")
+        connection_data["ws"],
+        connection_data.get("player_name", "Player"),
+        connection_data.get("color", "#1976D2"),
     )
 
     player_list_text = ft.Text("", size=14, color=ft.Colors.GREY_700)
@@ -43,10 +46,10 @@ async def build_player_playing_view(page: ft.Page, router, connection_data=None)
         height=220,
         style=ft.ButtonStyle(
             shape=ft.CircleBorder(),
-            bgcolor={"": ft.Colors.RED_600, "disabled": ft.Colors.GREY_400},
+            bgcolor={"": state.color, "disabled": ft.Colors.GREY_400},
             color={"": ft.Colors.WHITE, "disabled": ft.Colors.WHITE},
         ),
-        disabled=True,
+        disabled=state.locked,
     )
 
     result_text = ft.Text(
@@ -77,7 +80,7 @@ async def build_player_playing_view(page: ft.Page, router, connection_data=None)
 
     def reset_buzzer_visuals():
         state.locked = False
-        buzzer_button.disabled = False
+        buzzer_button.disabled = state.locked
         result_text.value = ""
 
     async def listen_to_server():
@@ -104,11 +107,11 @@ async def build_player_playing_view(page: ft.Page, router, connection_data=None)
             page.update()
 
     async def on_buzz_click(e):
-        await state.ws.send(json.dumps({"type": "buzz"}))
         if state.locked or state.ws is None:
             return
+        await state.ws.send(json.dumps({"type": "buzz"}))
         state.locked = True
-        buzzer_button.disabled = True
+        buzzer_button.disabled = state.locked
         page.update()
 
     async def on_quit_click(e):

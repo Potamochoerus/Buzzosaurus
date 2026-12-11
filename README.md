@@ -14,7 +14,8 @@ buzz, the server will determine who buzzed first.
 HOME
 ├── → SERVER (host button)
 └── → PLAYER_LOGIN (join button)
-      └── → PLAYER_PLAYING (on successful connection)
+      └── → PLAYER_SELECTION (on successful connection)
+            └── → PLAYER_PLAYING (after choosing an available name and buzzer color)
 ```
 
 ## Install
